@@ -21,8 +21,10 @@ const REGISTRY = [
 
 let calls;
 let insertReply;
+let uhcRegistered;
 beforeEach(() => {
   calls = [];
+  uhcRegistered = true;
   insertReply = () => ({ status: 200, body: { status: 'success', orderNo: 3500 + calls.length, count: 1, deldate: '2099-01-01' } });
   globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
@@ -35,7 +37,11 @@ beforeEach(() => {
           ? { status: 200, body: { status: 'success', data: { shop: { shopNo: 51, code: 'SUM', name: 'ร้านทดสอบ', isActive: true } } } }
           : { status: 400, body: { status: 'error', message: 'รหัสร้านหรือรหัสผ่านไม่ถูกต้อง' } };
       } else if (body.action === 'storefctLogin') {
-        reply = { status: 200, body: { status: 'success', data: { user: { username: 'kai', name: 'ไก่', isAdmin: false } } } };
+        const isAdmin = body.username === 'boss';
+        reply = { status: 200, body: { status: 'success', data: { user: { username: body.username, name: isAdmin ? 'หัวหน้า' : 'ไก่', isAdmin } } } };
+      } else if (body.action === 'orderShopGet') {
+        const shop = uhcRegistered && String(body.shopNo) === 'UHC' ? { shopNo: 960, code: 'UHC', name: 'สาขา UHC', isActive: true } : null;
+        reply = { status: 200, body: { status: 'success', data: { shop } } };
       } else if (body.action === 'orderShopList') reply = { status: 200, body: { status: 'success', data: { shops: [] } } };
     } else if (String(url) === 'https://branch.test/api/insert_order') reply = insertReply(body);
     reply ||= { status: 404, body: { status: 'error', message: `unexpected ${url}` } };
@@ -175,4 +181,39 @@ test('describeFetchError บอกเหตุผลจริงแทน "fetch
   assert.match(msg, /x\.example/);
   const agg = Object.assign(new TypeError('fetch failed'), { cause: { errors: [Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })] } });
   assert.match(describeFetchError(agg, 'https://y.example:8080/'), /ECONNREFUSED.*y\.example:8080/);
+});
+
+test('ผู้ดูแลล็อกอินแล้วทำงานในนามสาขา UHC: เบิกของลง outlet ของ UHC', async () => {
+  const login = mockRes();
+  await auth({ method: 'POST', headers: {}, body: { mode: 'admin', username: 'boss', password: 'x' } }, login);
+  assert.equal(login.statusCode, 200, JSON.stringify(login.data));
+  const session = verifyToken(login.data.token);
+  assert.equal(session.role, 'admin');
+  assert.equal(session.shopNo, 960);
+  assert.equal(session.code, 'UHC');
+  assert.equal(calls.find((c) => c.body?.action === 'orderShopGet').body.shopNo, 'UHC');
+
+  const today = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).slice(0, 10);
+  const res = mockRes();
+  await orders({ method: 'POST', headers: { authorization: `Bearer ${login.data.token}` },
+    body: { deldate: today, items: [{ code: '100101', qty: 2 }] } }, res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.data));
+  const ins = calls.find((c) => c.url.endsWith('/api/insert_order'));
+  assert.equal(ins.body.outletId, 960);
+  assert.equal(ins.body.branch, 'uhc');
+});
+
+test('ผู้ดูแลที่ยังไม่มีร้าน UHC ในทะเบียน: จัดการร้านได้ แต่เบิกของไม่ได้ (403)', async () => {
+  uhcRegistered = false;
+  const login = mockRes();
+  await auth({ method: 'POST', headers: {}, body: { mode: 'admin', username: 'boss', password: 'x' } }, login);
+  assert.equal(login.statusCode, 200);
+  assert.equal(verifyToken(login.data.token).shopNo, undefined);
+  const res = mockRes();
+  await orders({ method: 'GET', headers: { authorization: `Bearer ${login.data.token}` }, query: {} }, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.data.message, /UHC/);
+  const list = mockRes();
+  await shops({ method: 'GET', headers: { authorization: `Bearer ${login.data.token}` } }, list);
+  assert.equal(list.statusCode, 200);
 });

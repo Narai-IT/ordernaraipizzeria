@@ -17,6 +17,7 @@ const shops = [
   [80, 'P90', 'นาราย พิซเซอเรีย (ชื่อตัวอย่าง)'],
   [902, 'HPS', 'นาราย พิซเซอเรีย (ชื่อตัวอย่าง)'],
   [950, 'FCT', 'ครัวกลาง (ชื่อตัวอย่าง)'],
+  [960, 'UHC', 'สาขาของผู้ดูแล (ชื่อตัวอย่าง)'],
 ].map(([shopNo, code, name], i) => ({
   shopNo, code, name, isActive: i !== 4, hasPassword: true,
   lastLoginAt: i < 5 ? `${bangkokDay(-i)} ${String(8 + i).padStart(2, '0')}:1${i}:00` : null,
@@ -80,12 +81,26 @@ function need(token, role) {
   if (s.role !== role) throw new ApiError('ไม่มีสิทธิ์ใช้หน้านี้', 403);
   return s;
 }
+// หน้าเบิกของ/ใบเบิก: ร้าน หรือผู้ดูแลที่ทำงานในนามสาขา UHC (เหมือน requireShop ใน lib/http.js)
+function needShop(token) {
+  const s = sessionOf(token);
+  if (!s) throw new ApiError('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', 401);
+  if (s.role === 'shop' || (s.role === 'admin' && s.shopNo)) return s;
+  throw new ApiError('ไม่มีสิทธิ์ใช้หน้านี้', 403);
+}
+
+// ผู้ดูแลทำงานในนามสาขา UHC (ADMIN_SHOP_CODE)
+const ADMIN_SHOP = 'UHC';
+function adminSession() {
+  const row = shops.find((x) => x.code === ADMIN_SHOP && x.isActive);
+  return { role: 'admin', username: 'admin', name: 'ผู้ดูแลระบบ', ...(row ? { shopNo: row.shopNo, code: row.code, shopName: row.name } : { code: ADMIN_SHOP }) };
+}
 
 export async function login({ mode, shop, username, password }) {
   await wait(400);
   if (mode === 'admin') {
     if (String(username).trim() !== 'admin' || password !== PASSWORD) throw new ApiError('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 400);
-    const session = { role: 'admin', username: 'admin', name: 'ผู้ดูแลระบบ' };
+    const session = adminSession();
     return { session, token: issue(session) };
   }
   const v = String(shop || '').trim().toUpperCase();
@@ -106,7 +121,8 @@ export async function me(token) {
     const fresh = { role: 'shop', shopNo: row.shopNo, code: row.code, name: row.name };
     return { session: fresh, token: issue(fresh) };
   }
-  return { session: s };
+  const fresh = adminSession();
+  return { session: fresh, token: issue(fresh) };
 }
 
 // รายการที่แต่ละร้านเบิกได้ (แทน dbo.order_shop_item) — ครัวกลาง FCT ยังไม่ได้ตั้ง ไว้ดูหน้าว่าง
@@ -116,11 +132,16 @@ const allowed = new Map(shops.map((s) => [s.shopNo, new Set(
 // สินค้าที่ "ผูกกับสาขาในสต๊อกสาขา" (แทน stock_item_branch) ไว้ลองปุ่มเลือกตามสต๊อกสาขา
 const inBranch = (code) => Number(code.slice(-1)) % 2 === 1;
 
+// ทุกร้านเบิกได้ตามรายการของสาขา UHC ในชีท item (เหมือน office-server ORDER_ITEMS_BRANCH=uhc)
+const ITEMS_BRANCH = 'UHC';
+const branchList = new Set(items.filter((it, i) => i % 6 !== 5).map((it) => it.code));
+const allowedOf = (shopNo) => (ITEMS_BRANCH ? branchList : allowed.get(shopNo) || new Set());
+
 async function listItems(token) {
-  const s = need(token, 'shop');
+  const s = needShop(token);
   await wait();
-  const mine = allowed.get(s.shopNo) || new Set();
-  return { items: items.filter((it) => mine.has(it.code)).map((it) => ({ ...it })), configured: mine.size > 0 };
+  const mine = allowedOf(s.shopNo);
+  return { items: items.filter((it) => mine.has(it.code)).map((it) => ({ ...it })), configured: mine.size > 0, itemsBranch: ITEMS_BRANCH };
 }
 
 async function shopItems(token, shopNo) {
@@ -146,7 +167,7 @@ async function setShopItems(token, shopNo, codes) {
 }
 
 async function listOrders(token) {
-  const s = need(token, 'shop');
+  const s = needShop(token);
   await wait();
   // ใบตัวอย่าง ('*') ทุกร้านเห็น ส่วนใบที่ส่งในเดโมเห็นเฉพาะร้านที่ส่ง
   const list = orders.filter((o) => o.shopNo === '*' || o.shopNo === s.shopNo)
@@ -160,7 +181,7 @@ async function listOrders(token) {
 }
 
 async function getOrder(token, no) {
-  need(token, 'shop');
+  needShop(token);
   await wait(150);
   const o = orders.find((x) => x.no === Number(no));
   return {
@@ -173,10 +194,10 @@ async function getOrder(token, no) {
 }
 
 export async function submit(token, { deldate, items: req }) {
-  const s = need(token, 'shop');
+  const s = needShop(token);
   await wait(700);
   if (!deldate) throw new ApiError('กรุณาเลือกวันที่รับสินค้า', 400);
-  const mine = allowed.get(s.shopNo) || new Set();
+  const mine = allowedOf(s.shopNo);
   if ((req || []).some((r) => !mine.has(r.code))) throw new ApiError('มีสินค้าที่ร้านนี้เบิกไม่ได้ — รีเฟรชหน้าแล้วลองใหม่', 400);
   const lines = (req || []).filter((r) => Number(r.qty) > 0)
     .map((r) => ({ ...items.find((it) => it.code === r.code), qty: Number(r.qty) }));
@@ -192,7 +213,7 @@ export async function submit(token, { deldate, items: req }) {
 async function listShops(token) {
   need(token, 'admin');
   await wait();
-  return { shops: shops.map((x) => ({ ...x, itemCount: allowed.get(x.shopNo)?.size || 0 })) };
+  return { itemsBranch: ITEMS_BRANCH, shops: shops.map((x) => ({ ...x, itemCount: allowedOf(x.shopNo).size })) };
 }
 export { listItems as items, listOrders as orders, getOrder as order, listShops as shops, shopItems, setShopItems };
 

@@ -97,6 +97,7 @@ button, input, select { font: inherit; color: inherit; }
 .input:focus { border-color: var(--basil); outline: none; box-shadow: 0 0 0 3px var(--basil-soft); }
 .input.code { font-family: var(--f-mono); text-transform: uppercase; letter-spacing: .12em; }
 .err { color: var(--bad); font-size: .9rem; }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--basil-soft); color: var(--ink); font-size: .92rem; }
 
 /* ---------- ป้ายรหัสร้าน: [51|SUM] ---------- */
 .shopcode {
