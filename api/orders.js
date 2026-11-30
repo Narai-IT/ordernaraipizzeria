@@ -7,7 +7,7 @@
 // ชื่อ/หน่วย/ราคา/itemId อ่านจากทะเบียนสินค้าใหม่ทุกครั้ง ไม่เชื่อค่าที่หน้าเว็บส่งมา
 
 import { office, branchGet, branchPost } from '../lib/office.js';
-import { ok, fail, bodyOf, requireRole, replyError } from '../lib/http.js';
+import { ok, fail, bodyOf, requireShop, replyError } from '../lib/http.js';
 import { partitionOrderGroups } from '../public/js/orderGroups.js';
 
 const MAX_DAYS_AHEAD = 30;
@@ -89,7 +89,7 @@ async function submit(req, res, session) {
 }
 
 export default async function handler(req, res) {
-  const session = requireRole(req, res, 'shop');
+  const session = requireShop(req, res);
   if (!session) return;
   try {
     if (req.method === 'POST') return await submit(req, res, session);

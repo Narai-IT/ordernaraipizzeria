@@ -11,8 +11,9 @@ export async function renderShops(root) {
   root.replaceChildren(page);
 
   let shops;
+  let itemsBranch = null;
   try {
-    ({ shops } = await api.shops());
+    ({ shops, itemsBranch = null } = await api.shops());
   } catch (e) {
     page.replaceChildren(h('div', { class: 'empty' }, e.message));
     return;
@@ -30,10 +31,14 @@ export async function renderShops(root) {
       h('td', { class: 'mono' }, h('b', {}, s.code)),
       h('td', { class: 'wrap' }, s.name),
       h('td', {}, s.isActive ? pill('ok', 'ใช้งาน') : pill('off', 'ปิดใช้งาน')),
-      h('td', { class: 'r' }, h('button', {
-        class: 'btn btn-sm', title: 'ตั้งรายการสินค้าที่ร้านนี้เบิกได้',
-        onclick: () => openShopItems(s, (count) => { s.itemCount = count; draw(); }),
-      }, s.itemCount ? h('span', { class: 'mono' }, `${s.itemCount} รายการ`) : h('span', { class: 'err' }, 'ยังไม่ได้ตั้ง'))),
+      h('td', { class: 'r' }, itemsBranch
+        // ทุกร้านใช้รายการของสาขาต้นทาง (office-server ORDER_ITEMS_BRANCH) — ตั้งรายร้านไม่มีผล
+        ? h('span', { class: s.itemCount ? 'mono muted' : 'err', title: `ทุกร้านใช้รายการสินค้าของสาขา ${itemsBranch} จากชีท item` },
+          s.itemCount ? `${itemsBranch} · ${s.itemCount} รายการ` : `${itemsBranch} ยังไม่มีสินค้า`)
+        : h('button', {
+          class: 'btn btn-sm', title: 'ตั้งรายการสินค้าที่ร้านนี้เบิกได้',
+          onclick: () => openShopItems(s, (count) => { s.itemCount = count; draw(); }),
+        }, s.itemCount ? h('span', { class: 'mono' }, `${s.itemCount} รายการ`) : h('span', { class: 'err' }, 'ยังไม่ได้ตั้ง'))),
       h('td', { class: 'muted' }, s.lastLoginAt ? s.lastLoginAt.slice(0, 16) : 'ยังไม่เคยเข้า'),
       h('td', { class: 'r' }, h('button', { class: 'btn btn-sm', onclick: () => edit(s) }, 'แก้ไข'))))
       : [h('tr', {}, h('td', { colspan: '7', class: 'empty' }, 'ไม่พบร้านที่ค้นหา'))]));
@@ -108,6 +113,8 @@ export async function renderShops(root) {
     h('div', { class: 'page-head' },
       h('div', {}, h('h1', {}, 'จัดการร้านที่เบิกของ'), count),
       h('button', { class: 'btn btn-primary', onclick: () => edit(null) }, '+ เพิ่มร้าน')),
+    itemsBranch ? h('p', { class: 'note', role: 'note' }, 'ทุกร้านเบิกได้ตามรายการสินค้าของสาขา ', h('b', {}, itemsBranch),
+      ' ในชีท item (อัปเดตตามชีททุกชั่วโมง) — เพิ่ม/เอาสินค้าออกให้แก้คอลัมน์สาขาในชีท item') : '',
     h('div', { class: 'toolbar' }, search),
     h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {},

@@ -12,8 +12,8 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       if (req.query?.items) return ok(res, await office('orderShopGetItems', { shopNo: Number(req.query.items) }));
-      const { shops } = await office('orderShopList');
-      return ok(res, { shops });
+      const { shops, itemsBranch } = await office('orderShopList');
+      return ok(res, { shops, itemsBranch: itemsBranch || null });
     }
     if (req.method !== 'POST') return fail(res, 405, 'ใช้ GET หรือ POST');
     const b = bodyOf(req);

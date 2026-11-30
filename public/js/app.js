@@ -6,15 +6,16 @@ import { api, DEMO, getToken } from './api.js';
 let session = null;
 const root = document.getElementById('app');
 
-const ROUTES = {
-  shop: [
-    { key: 'order', label: 'เบิกของ', load: () => import('./views/order.js').then((m) => m.renderOrder) },
-    { key: 'history', label: 'ใบเบิกของร้าน', load: () => import('./views/history.js').then((m) => m.renderHistory) },
-  ],
-  admin: [
-    { key: 'shops', label: 'จัดการร้าน', load: () => import('./views/shops.js').then((m) => m.renderShops) },
-  ],
-};
+const ORDER = { key: 'order', label: 'เบิกของ', load: () => import('./views/order.js').then((m) => m.renderOrder) };
+const HISTORY = { key: 'history', label: 'ใบเบิกของร้าน', load: () => import('./views/history.js').then((m) => m.renderHistory) };
+const SHOPS = { key: 'shops', label: 'จัดการร้าน', load: () => import('./views/shops.js').then((m) => m.renderShops) };
+
+// ผู้ดูแลทำงานในนามสาขาของผู้ดูแล (UHC) — เบิกของ/ดูใบเบิกได้เมื่อมีร้าน UHC ในทะเบียนร้านแล้ว
+const routesOf = (s) => (s.role === 'shop' ? [ORDER, HISTORY]
+  : s.shopNo ? [ORDER, { ...HISTORY, label: `ใบเบิก ${s.code}` }, SHOPS] : [SHOPS]);
+
+/** ข้อมูลร้านที่หน้าเบิกของ/ใบเบิกใช้ — ผู้ดูแลใช้สาขา UHC */
+const shopOf = (s) => (s.role === 'shop' ? s : { ...s, name: s.shopName || s.code });
 
 /** โลโก้: ใบพิซซ่าแบ่งชิ้น ใช้สีตาม token */
 export function logo(size = 26) {
@@ -46,7 +47,8 @@ function logout() {
 function shell(routes, active) {
   const who = session.role === 'shop'
     ? h('div', { class: 'who' }, shopCode(session.shopNo, session.code), h('span', { class: 'name' }, session.name))
-    : h('div', { class: 'who' }, h('span', { class: 'label' }, 'ผู้ดูแล'), h('span', { class: 'name' }, session.name));
+    : h('div', { class: 'who' }, session.shopNo ? shopCode(session.shopNo, session.code) : h('span', { class: 'label' }, session.code),
+      h('span', { class: 'name' }, `ผู้ดูแล · ${session.name}`));
   const main = h('main', { id: 'view' });
   root.replaceChildren(
     DEMO ? demoBar() : '',
@@ -75,18 +77,18 @@ async function route() {
     root.replaceChildren(DEMO ? demoBar() : '', box);
     renderLogin(box, (s) => {
       session = s;
-      location.hash = ROUTES[s.role][0].key;
+      location.hash = routesOf(s)[0].key;
       route();
     });
     return;
   }
-  const routes = ROUTES[session.role];
+  const routes = routesOf(session);
   const want = location.hash.slice(1);
   const r = routes.find((x) => x.key === want) || routes[0];
   const main = shell(routes, r.key);
   try {
     const render = await r.load();
-    await render(main, session);
+    await render(main, r.key === 'shops' ? session : shopOf(session));
   } catch (e) {
     if (e?.status === 401) { toast(e.message, { bad: true }); logout(); return; }
     toast(e.message || 'เปิดหน้านี้ไม่สำเร็จ', { bad: true });

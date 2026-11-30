@@ -23,8 +23,9 @@ export async function renderOrder(root, session) {
   page.append(h('div', { class: 'empty' }, 'กำลังโหลดรายการสินค้า…'));
 
   let items;
+  let itemsBranch = null;
   try {
-    ({ items } = await api.items());
+    ({ items, itemsBranch = null } = await api.items());
   } catch (e) {
     page.replaceChildren(h('div', { class: 'empty' }, h('p', {}, e.message),
       h('button', { class: 'btn', style: 'margin-top:12px', onclick: () => renderOrder(root, session) }, 'ลองใหม่')));
@@ -34,7 +35,9 @@ export async function renderOrder(root, session) {
     page.replaceChildren(h('div', { class: 'page-head' }, h('h1', {}, 'เบิกของเข้าร้าน')),
       h('div', { class: 'items' }, h('div', { class: 'empty' },
         h('h3', {}, 'ร้านนี้ยังไม่มีรายการสินค้าที่เบิกได้'),
-        h('p', { style: 'margin-top:6px' }, 'ติดต่อผู้ดูแลระบบให้ตั้งรายการสินค้าของร้าน '),
+        h('p', { style: 'margin-top:6px' }, itemsBranch
+          ? `ยังไม่มีสินค้าที่ผูกกับสาขา ${itemsBranch} ในชีท item — ติดต่อฝ่ายจัดซื้อ/ผู้ดูแลระบบ`
+          : 'ติดต่อผู้ดูแลระบบให้ตั้งรายการสินค้าของร้าน '),
         h('p', { style: 'margin-top:10px' }, shopCode(session.shopNo, session.code), ' ', session.name))));
     store.del(draftKey);
     return;
